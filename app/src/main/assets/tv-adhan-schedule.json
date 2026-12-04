@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-04",
+  "city": "أكادير",
+  "timezone": "Africa/Casablanca",
+  "wakeTvOnAdhan": true,
+  "pauseOtherTvApps": true,
+  "lockScreenUntilPrayerEnds": true,
+  "autoReturnAfterPrayer": true,
+  "alarms": [
+    {
+      "prayer": "fajr",
+      "labelAr": "الفجر",
+      "wakeTime": "06:49",
+      "wakeSeconds": 24585,
+      "adhanTime": "06:50",
+      "adhanStartSeconds": 24600,
+      "iqamaTime": "07:15",
+      "iqamaSeconds": 26100,
+      "releaseTime": "07:25",
+      "releaseSeconds": 26700
+    },
+    {
+      "prayer": "dhuhr",
+      "labelAr": "الجمعة",
+      "wakeTime": "13:33",
+      "wakeSeconds": 48825,
+      "adhanTime": "13:34",
+      "adhanStartSeconds": 48840,
+      "iqamaTime": "13:49",
+      "iqamaSeconds": 49740,
+      "releaseTime": "13:59",
+      "releaseSeconds": 50340
+    },
+    {
+      "prayer": "asr",
+      "labelAr": "العصر",
+      "wakeTime": "16:17",
+      "wakeSeconds": 58665,
+      "adhanTime": "16:18",
+      "adhanStartSeconds": 58680,
+      "iqamaTime": "16:33",
+      "iqamaSeconds": 59580,
+      "releaseTime": "16:43",
+      "releaseSeconds": 60180
+    },
+    {
+      "prayer": "maghrib",
+      "labelAr": "المغرب",
+      "wakeTime": "18:42",
+      "wakeSeconds": 67365,
+      "adhanTime": "18:43",
+      "adhanStartSeconds": 67380,
+      "iqamaTime": "18:50",
+      "iqamaSeconds": 67800,
+      "releaseTime": "19:00",
+      "releaseSeconds": 68400
+    },
+    {
+      "prayer": "isha",
+      "labelAr": "العشاء",
+      "wakeTime": "19:57",
+      "wakeSeconds": 71865,
+      "adhanTime": "19:58",
+      "adhanStartSeconds": 71880,
+      "iqamaTime": "20:13",
+      "iqamaSeconds": 72780,
+      "releaseTime": "20:23",
+      "releaseSeconds": 73380
+    }
+  ]
+}
