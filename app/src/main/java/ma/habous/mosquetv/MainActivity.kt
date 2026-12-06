@@ -7,6 +7,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    private var adhanMediaPlayer: MediaPlayer? = null
     private var prayerLockActive = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastBackPressTime = 0L
@@ -65,7 +67,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(AndroidTvBridge(), "AndroidTvBridge")
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                injectNativeAdhanAudioHook()
+            }
+        }
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -98,6 +105,82 @@ class MainActivity : AppCompatActivity() {
         }
         webView.loadUrl(startUrl)
         webView.requestFocus()
+    }
+
+    private fun injectNativeAdhanAudioHook() {
+        val js = """
+            (function() {
+                if (window.__nativeAdhanHooked) return;
+                window.__nativeAdhanHooked = true;
+                const origPlay = HTMLMediaElement.prototype.play;
+                const origPause = HTMLMediaElement.prototype.pause;
+                HTMLMediaElement.prototype.play = function() {
+                    const src = this.currentSrc || this.src || '';
+                    if (src.includes('adhan.mp3') && window.AndroidTvBridge && window.AndroidTvBridge.playNativeAdhan) {
+                        window.__currentAdhanAudio = this;
+                        window.AndroidTvBridge.playNativeAdhan();
+                        return Promise.resolve();
+                    }
+                    return origPlay.apply(this, arguments);
+                };
+                HTMLMediaElement.prototype.pause = function() {
+                    const src = this.currentSrc || this.src || '';
+                    if (src.includes('adhan.mp3') && window.AndroidTvBridge && window.AndroidTvBridge.stopNativeAdhan) {
+                        window.AndroidTvBridge.stopNativeAdhan();
+                    }
+                    return origPause.apply(this, arguments);
+                };
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun playNativeAdhanAudio() {
+        runOnUiThread {
+            try {
+                stopNativeAdhanAudio()
+                val afd = assets.openFd("web/adhan.mp3")
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    setOnCompletionListener {
+                        webView.evaluateJavascript(
+                            "if(window.__currentAdhanAudio){ window.__currentAdhanAudio.dispatchEvent(new Event('ended')); }",
+                            null
+                        )
+                        stopNativeAdhanAudio()
+                    }
+                    prepare()
+                    start()
+                }
+                afd.close()
+                adhanMediaPlayer = mp
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun stopNativeAdhanAudio() {
+        runOnUiThread {
+            try {
+                adhanMediaPlayer?.apply {
+                    if (isPlaying) stop()
+                    release()
+                }
+            } catch (_: Exception) {
+            }
+            adhanMediaPlayer = null
+        }
+    }
+
+    override fun onDestroy() {
+        stopNativeAdhanAudio()
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
@@ -174,6 +257,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun releaseTvToPreviousApp() {
         prayerLockActive = false
+        stopNativeAdhanAudio()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         } else {
@@ -244,6 +328,16 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences("morocco_adhan_prefs", Context.MODE_PRIVATE)
             prefs.edit().putString("last_schedule_json", scheduleJson).apply()
             AdhanAlarmReceiver.scheduleAllFromJson(applicationContext, scheduleJson)
+        }
+
+        @JavascriptInterface
+        fun playNativeAdhan() {
+            playNativeAdhanAudio()
+        }
+
+        @JavascriptInterface
+        fun stopNativeAdhan() {
+            stopNativeAdhanAudio()
         }
 
         @JavascriptInterface
