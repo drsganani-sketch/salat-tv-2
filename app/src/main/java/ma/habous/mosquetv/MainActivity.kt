@@ -16,12 +16,11 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -31,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private var prayerLockActive = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastBackPressTime = 0L
+    private var localAdhanFileUrl: String = ""
 
     private val appUrl = "file:///android_asset/web/index.html"
     private val FILE_CHOOSER_REQUEST_CODE = 1001
@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         wakeAndKeepTvScreenOn()
         hideSystemUI()
+        localAdhanFileUrl = prepareLocalAdhanFile()
         scheduleDefaultAssetsAlarms()
 
         webView = WebView(this).apply {
@@ -68,21 +69,6 @@ class MainActivity : AppCompatActivity() {
 
         webView.addJavascriptInterface(AndroidTvBridge(), "AndroidTvBridge")
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): WebResourceResponse? {
-                val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
-                if (url.endsWith("adhan.mp3", ignoreCase = true)) {
-                    return try {
-                        WebResourceResponse("audio/mpeg", null, assets.open("web/adhan.mp3"))
-                    } catch (_: Exception) {
-                        super.shouldInterceptRequest(view, request)
-                    }
-                }
-                return super.shouldInterceptRequest(view, request)
-            }
-
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 fixRelativeAudioPath()
@@ -122,16 +108,34 @@ class MainActivity : AppCompatActivity() {
         webView.requestFocus()
     }
 
+    private fun prepareLocalAdhanFile(): String {
+        return try {
+            val outFile = File(filesDir, "adhan.mp3")
+            if (!outFile.exists() || outFile.length() == 0L) {
+                assets.open("web/adhan.mp3").use { input ->
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+            Uri.fromFile(outFile).toString()
+        } catch (_: Exception) {
+            "file:///android_asset/web/adhan.mp3"
+        }
+    }
+
     private fun fixRelativeAudioPath() {
+        if (localAdhanFileUrl.isEmpty()) return
         val js = """
             (function() {
                 if (window.__adhanPathFixed) return;
                 window.__adhanPathFixed = true;
+                const targetUrl = '$localAdhanFileUrl';
                 const origPlay = HTMLMediaElement.prototype.play;
                 HTMLMediaElement.prototype.play = function() {
                     const src = this.getAttribute('src') || this.src || '';
-                    if (src === '/adhan.mp3' || src.endsWith('file:///adhan.mp3')) {
-                        this.src = 'file:///android_asset/web/adhan.mp3';
+                    if (src.includes('adhan.mp3') && !src.includes('/files/adhan.mp3')) {
+                        this.src = targetUrl;
                     }
                     return origPlay.apply(this, arguments);
                 };
