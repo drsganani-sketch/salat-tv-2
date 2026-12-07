@@ -21,8 +21,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -32,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var prayerLockActive = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastBackPressTime = 0L
+    private var adhanBytes: ByteArray? = null
 
     private val appUrl = "https://appassets.androidplatform.net/assets/web/index.html"
     private val FILE_CHOOSER_REQUEST_CODE = 1001
@@ -44,6 +47,12 @@ class MainActivity : AppCompatActivity() {
         wakeAndKeepTvScreenOn()
         hideSystemUI()
         scheduleDefaultAssetsAlarms()
+
+        adhanBytes = try {
+            assets.open("web/adhan.mp3").use { it.readBytes() }
+        } catch (_: Exception) {
+            null
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -74,6 +83,9 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                if (uri.toString().contains("adhan.mp3", ignoreCase = true)) {
+                    return serveAdhanWithRangeSupport(request)
+                }
                 return assetLoader.shouldInterceptRequest(uri)
             }
         }
@@ -109,6 +121,56 @@ class MainActivity : AppCompatActivity() {
         }
         webView.loadUrl(startUrl)
         webView.requestFocus()
+    }
+
+    private fun serveAdhanWithRangeSupport(request: WebResourceRequest): WebResourceResponse? {
+        val bytes = adhanBytes
+        if (bytes == null || bytes.isEmpty()) {
+            runOnUiThread {
+                Toast.makeText(this, "ملف adhan.mp3 غير موجود داخل assets/web", Toast.LENGTH_LONG).show()
+            }
+            return null
+        }
+
+        val total = bytes.size
+        val rangeHeader = request.requestHeaders?.entries
+            ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+            ?.value
+
+        if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+            val parts = rangeHeader.removePrefix("bytes=").split("-")
+            val start = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, total - 1) ?: 0
+            val end = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(start, total - 1) ?: (total - 1)
+            val len = end - start + 1
+            val headers = mapOf(
+                "Accept-Ranges" to "bytes",
+                "Content-Range" to "bytes $start-$end/$total",
+                "Content-Length" to len.toString(),
+                "Access-Control-Allow-Origin" to "*"
+            )
+            return WebResourceResponse(
+                "audio/mpeg",
+                null,
+                206,
+                "Partial Content",
+                headers,
+                ByteArrayInputStream(bytes, start, len)
+            )
+        }
+
+        val headers = mapOf(
+            "Accept-Ranges" to "bytes",
+            "Content-Length" to total.toString(),
+            "Access-Control-Allow-Origin" to "*"
+        )
+        return WebResourceResponse(
+            "audio/mpeg",
+            null,
+            200,
+            "OK",
+            headers,
+            ByteArrayInputStream(bytes)
+        )
     }
 
     @Suppress("DEPRECATION")
